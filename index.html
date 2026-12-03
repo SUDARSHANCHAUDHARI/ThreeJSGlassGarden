@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Glass Garden</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+[hidden] { display: none !important; }
+/* Layout: full-bleed WebGL window pane; a small spec label top-left, one control strip bottom-centre. Single dark look by choice. */
+:root {
+  --ground: #0a110b;
+  --ink: #eef3ea;
+  --ink-dim: rgba(238, 243, 234, .64);
+  --pane: rgba(16, 26, 17, .46);
+  --edge: rgba(238, 243, 234, .2);
+  --accent: #c3e58a;
+  --font-ui: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body { background: var(--ground); color: var(--ink); font-family: var(--font-ui); overflow: hidden; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+.hud {
+  position: fixed; left: 16px; top: calc(16px + env(safe-area-inset-top, 0px));
+  display: grid; gap: 4px; pointer-events: none;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, .45);
+}
+.hud h1 { margin: 0; font-size: 1.05rem; font-weight: 700; letter-spacing: .02em; }
+.hud p { margin: 0; font-family: var(--font-data); font-size: .72rem; color: var(--ink-dim); letter-spacing: .04em; }
+
+.controls {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 4px;
+  max-width: calc(100% - 32px); padding: 4px; border-radius: 999px;
+  background: var(--pane); border: 1px solid var(--edge);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
+}
+.controls button {
+  font: 500 .8rem/1 var(--font-ui); letter-spacing: .03em; color: var(--ink-dim);
+  background: transparent; border: 0; border-radius: 999px; padding: 9px 14px; cursor: pointer;
+}
+.controls button:hover { color: var(--ink); }
+.controls button[aria-pressed="true"] { color: var(--ground); background: var(--accent); }
+.controls button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.controls .sep { width: 1px; align-self: stretch; margin: 6px 2px; background: var(--edge); }
+
+.nogl {
+  position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
+  text-align: center; color: var(--ink-dim); font-size: .95rem;
+}
+</style>
+</head>
+<body>
+
+<canvas id="c" aria-label="Three.js scene of leaves seen through wired cast glass. Move the pointer to move the light."></canvas>
+
+<div class="hud">
+  <h1>Glass Garden</h1>
+  <p id="spec">6 mm cast · pebbled · ½″ square mesh</p>
+</div>
+
+<div class="controls" role="group" aria-label="Glass pattern">
+  <button id="m0" type="button" data-mode="0" aria-pressed="true">Pebbled</button>
+  <button id="m1" type="button" data-mode="1" aria-pressed="false">Reeded</button>
+  <button id="m2" type="button" data-mode="2" aria-pressed="false">Frosted</button>
+  <span class="sep" aria-hidden="true"></span>
+  <button id="mesh" type="button" aria-pressed="true">Mesh</button>
+</div>
+
+<div class="nogl" id="nogl" hidden>This page needs WebGL. Turn on hardware acceleration in your browser, then reload.</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+const canvas = document.getElementById('c');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+} catch (err) {
+  document.getElementById('nogl').hidden = false;
+  throw err;
+}
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+renderer.setPixelRatio(dpr);
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+/* ---------- the garden behind the glass ---------- */
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 60);
+cam.position.set(0, 0, 6);
+scene.background = new THREE.Color(0x0a110b);   // until the photo arrives
+
+/* Poly Haven "Chinese Garden" (CC0): a 360° HDR photo of a sunny garden with a pond, a pavilion and trees.
+   The HDR lights the leaves; a 4k photo of the same place is the view through the pane. Both are turned by
+   VIEW_YAW so photo column 0.68 sits at the centre: the pavilion ahead, the bright sky and the sun's glare at
+   top-left, trees to the right. The pane shader refracts the whole render target, background included.
+   Artifacts do not serve .hdr files, so the HDR travels as base64 text and goes to RGBELoader as a blob. */
+const VIEW_YAW = THREE.MathUtils.degToRad(154.8);
+const SUN = new THREE.Vector3(0.6962, 0.5045, 0.5106);   // brightest 0.05% of the HDR (hdr-check.mjs), photo frame
+scene.backgroundRotation.set(0, VIEW_YAW, 0);
+scene.environmentRotation.set(0, VIEW_YAW, 0);
+fetch('textures/chinese_garden_1k.hdr.b64.txt')
+  .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); })
+  .then((b64) => {
+    const bin = Uint8Array.from(atob(b64.replace(/\s+/g, '')), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bin]));
+    new RGBELoader().load(url, (hdr) => {
+      hdr.mapping = THREE.EquirectangularReflectionMapping;
+      scene.environment = hdr;
+      URL.revokeObjectURL(url);
+    }, undefined, (err) => console.error('Glass Garden: the garden HDR did not decode.', err));
+  })
+  .catch((err) => console.error('Glass Garden: textures/chinese_garden_1k.hdr.b64.txt did not load.', err));
+new THREE.TextureLoader().load('textures/chinese_garden_4k.jpg', (photo) => {
+  photo.mapping = THREE.EquirectangularReflectionMapping;
+  photo.colorSpace = THREE.SRGBColorSpace;   // sRGB, so it is drawn as photographed, without tone mapping
+  scene.background = photo;
+}, undefined, (err) => console.error('Glass Garden: textures/chinese_garden_4k.jpg did not load.', err));
+
+// The sun shines from where it is in the photo: high on the left, in front, so the leaves are backlit.
+const sun = new THREE.DirectionalLight(0xfffbea, 2.4);
+sun.position.copy(SUN).applyAxisAngle(new THREE.Vector3(0, 1, 0), VIEW_YAW).multiplyScalar(10);
+scene.add(sun);
+
+const leafShape = new THREE.Shape();
+leafShape.moveTo(0, 0);
+leafShape.bezierCurveTo(0.42, 0.22, 0.38, 0.78, 0, 1);
+leafShape.bezierCurveTo(-0.38, 0.78, -0.42, 0.22, 0, 0);
+const leafGeo = new THREE.ShapeGeometry(leafShape, 10);
+const leafMat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.55, metalness: 0 });
+
+const LEAVES = 900;
+const leaves = new THREE.InstancedMesh(leafGeo, leafMat, LEAVES);
+scene.add(leaves);
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.2;
+// Branch clusters lean right and low, leaving the bright sky open at top-left, as in the reference clip.
+const clusters = Array.from({ length: 30 }, () => {
+  const c = { x: THREE.MathUtils.lerp(-3, 8, Math.pow(Math.random(), 0.55)), y: rand(-4.5, 4), z: rand(-9, -0.5) };
+  if (c.x < 0.5 && c.y > 0.5) c.x += 4;
+  return c;
+});
+const leafData = [];
+const color = new THREE.Color();
+for (let i = 0; i < LEAVES; i++) {
+  const c = clusters[i % clusters.length];
+  leafData.push({
+    p: new THREE.Vector3(c.x + gauss() * 0.9, c.y + gauss() * 0.9, c.z + gauss() * 0.6),
+    r: new THREE.Euler(rand(0, Math.PI * 2), rand(0, Math.PI * 2), rand(0, Math.PI * 2)),
+    k: rand(0.35, 0.95),
+    ph: rand(0, Math.PI * 2),
+    s: rand(0.6, 1.4),
+  });
+  color.setHSL(rand(0.21, 0.31), rand(0.5, 0.8), rand(0.2, 0.5));
+  leaves.setColorAt(i, color);
+}
+leaves.instanceColor.needsUpdate = true;
+
+const dummy = new THREE.Object3D();
+function sway(t) {
+  const gust = 0.55 + 0.45 * Math.sin(t * 0.35);
+  for (let i = 0; i < LEAVES; i++) {
+    const d = leafData[i];
+    dummy.position.copy(d.p);
+    dummy.position.x += Math.sin(t * 0.6 + d.ph) * 0.05 * gust;
+    dummy.rotation.set(
+      d.r.x + Math.sin(t * d.s + d.ph) * 0.18 * gust,
+      d.r.y + Math.cos(t * d.s * 0.8 + d.ph) * 0.22 * gust,
+      d.r.z
+    );
+    dummy.scale.setScalar(d.k);
+    dummy.updateMatrix();
+    leaves.setMatrixAt(i, dummy.matrix);
+  }
+  leaves.instanceMatrix.needsUpdate = true;
+}
+
+/* ---------- the pane ---------- */
+const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+
+const glass = new THREE.ShaderMaterial({
+  uniforms: {
+    tScene: { value: rt.texture },
+    uRes: { value: new THREE.Vector2(1, 1) },
+    uMouse: { value: new THREE.Vector2(0.3, 0.62) },
+    uTime: { value: 0 },
+    uDpr: { value: dpr },
+    uMode: { value: 0 },
+    uScale: { value: 26 },
+    uRefract: { value: 0.022 },
+    uBlur: { value: 0.006 },
+    uBump: { value: 0.6 },
+    uWire: { value: 1 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+  `,
+  fragmentShader: /* glsl */`
+    precision highp float;
+    uniform sampler2D tScene;
+    uniform vec2 uRes, uMouse;
+    uniform float uTime, uDpr, uScale, uRefract, uBlur, uBump, uWire;
+    uniform int uMode;
+    varying vec2 vUv;
+
+    float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    vec2 hash2(vec2 p) { return vec2(hash(p), hash(p + 19.19)); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+                 mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+    }
+    float cell(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      float d = 8.0;
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        vec2 g = vec2(float(x), float(y));
+        vec2 o = g + 0.15 + 0.7 * hash2(i + g) - f;
+        d = min(d, dot(o, o));
+      }
+      return d;
+    }
+    // Surface relief of the cast face, in units of one pattern cell.
+    float height(vec2 p) {
+      if (uMode == 0) return -cell(p) - 0.35 * cell(p * 2.3 + 7.1) + 0.08 * noise(p * 6.0);
+      if (uMode == 1) return sin(fract(p.x) * 3.14159) * 0.6 + 0.04 * noise(p * vec2(1.0, 8.0));
+      return noise(p) * 0.6 + noise(p * 2.7) * 0.3 + noise(p * 7.3) * 0.15;
+    }
+
+    void main() {
+      vec2 px = gl_FragCoord.xy / uDpr;
+      vec2 p = px / uScale;
+      float aspect = uRes.x / uRes.y;
+
+      float e = 0.04;
+      float h0 = height(p);
+      vec2 grad = vec2(height(p + vec2(e, 0.0)) - h0, height(p + vec2(0.0, e)) - h0) / e;
+      vec3 n = normalize(vec3(-grad * uBump, 1.0));
+      vec2 off = n.xy * uRefract;
+
+      // Frosting: a rotated golden-angle disc of taps around the refracted point.
+      vec3 col = vec3(0.0);
+      float a0 = hash(gl_FragCoord.xy) * 6.2831;
+      for (int i = 0; i < 16; i++) {
+        float fi = float(i) + 0.5;
+        float r = sqrt(fi / 16.0) * uBlur;
+        float a = a0 + fi * 2.39996;
+        col += texture2D(tScene, vUv + off + vec2(cos(a) / aspect, sin(a)) * r).rgb;
+      }
+      col /= 16.0;
+
+      // Light held by the pointer, just in front of the pane.
+      vec2 d = (uMouse - vUv) * vec2(aspect, 1.0);
+      vec3 L = normalize(vec3(d, 0.45));
+      vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+      float spec = pow(max(dot(n, H), 0.0), 90.0);
+      float glow = exp(-dot(d, d) * 5.0);
+      float diff = max(dot(n, L), 0.0);
+
+      col = col * 0.9 + 0.035;          // scatter lifts the shadows
+      col *= vec3(0.93, 1.0, 0.95);     // iron-green body tint
+      col += vec3(1.0, 0.99, 0.95) * spec * (0.25 + 1.4 * glow);
+      col += vec3(0.9, 0.95, 0.88) * glow * 0.28 * diff;
+
+      // Wire sits inside the glass: sharp, and bent less than the surface.
+      float mesh = 34.0;
+      vec2 q = (px + off * uRes / uDpr * 0.15) / mesh;
+      vec2 g = abs(fract(q) - 0.5);
+      float dl = (0.5 - max(g.x, g.y)) * mesh;
+      float w = (1.0 - smoothstep(0.55, 1.5, dl)) * uWire;
+      vec3 wc = vec3(0.06, 0.065, 0.06) + vec3(0.9) * glow * 0.35;
+      col = mix(col, wc, w * 0.9);
+
+      col *= mix(0.78, 1.0, smoothstep(1.15, 0.35, length((vUv - 0.5) * vec2(aspect, 1.0))));
+      col += (hash(gl_FragCoord.xy + fract(uTime) * 97.0) - 0.5) * 0.02;
+
+      gl_FragColor = vec4(col, 1.0);
+      #include <colorspace_fragment>
+    }
+  `,
+  depthTest: false,
+  depthWrite: false,
+});
+const post = new THREE.Scene();
+post.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), glass));
+const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+/* ---------- controls ---------- */
+const MODES = [
+  { scale: 26, refract: 0.022, blur: 0.006, bump: 0.6, spec: '6 mm cast · pebbled' },
+  { scale: 14, refract: 0.03, blur: 0.004, bump: 0.5, spec: '6 mm cast · 8 mm reeds' },
+  { scale: 60, refract: 0.012, blur: 0.016, bump: 0.35, spec: '6 mm cast · acid-etched' },
+];
+const modeButtons = [...document.querySelectorAll('[data-mode]')];
+const meshButton = document.getElementById('mesh');
+const specEl = document.getElementById('spec');
+let mode = 0;
+function applyMode(i) {
+  mode = i;
+  const m = MODES[i], u = glass.uniforms;
+  u.uMode.value = i; u.uScale.value = m.scale; u.uRefract.value = m.refract; u.uBlur.value = m.blur; u.uBump.value = m.bump;
+  modeButtons.forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)));
+  specEl.textContent = m.spec + (u.uWire.value ? ' · ½″ square mesh' : '');
+}
+modeButtons.forEach((b) => b.addEventListener('click', () => applyMode(Number(b.dataset.mode))));
+meshButton.addEventListener('click', () => {
+  const on = glass.uniforms.uWire.value ? 0 : 1;
+  glass.uniforms.uWire.value = on;
+  meshButton.setAttribute('aria-pressed', String(Boolean(on)));
+  applyMode(mode);
+});
+
+/* ---------- pointer, resize, loop ---------- */
+const target = new THREE.Vector2(0.3, 0.62);
+let lastPointer = -1e9;
+canvas.addEventListener('pointermove', (e) => {
+  target.set(e.clientX / window.innerWidth, 1 - e.clientY / window.innerHeight);
+  lastPointer = performance.now();
+});
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  cam.aspect = w / h;
+  cam.updateProjectionMatrix();
+  rt.setSize(Math.max(1, Math.floor(w * dpr * 0.5)), Math.max(1, Math.floor(h * dpr * 0.5)));
+  renderer.getDrawingBufferSize(glass.uniforms.uRes.value);
+}
+window.addEventListener('resize', resize);
+resize();
+
+const clock = new THREE.Clock();
+let t = 0;
+const mouse = glass.uniforms.uMouse.value;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const still = reduceMotion.matches;
+  if (!still) t += dt;
+  // With no pointer for 4 s, the light drifts on its own so the pane never sits dead.
+  if (!still && performance.now() - lastPointer > 4000) {
+    target.set(0.32 + Math.sin(t * 0.21) * 0.18, 0.6 + Math.sin(t * 0.17 + 1.3) * 0.14);
+  }
+  mouse.lerp(target, still ? 1 : 1 - Math.exp(-dt * 6));
+  cam.position.x = (mouse.x - 0.5) * 0.6;
+  cam.position.y = (mouse.y - 0.5) * 0.4;
+  cam.lookAt(0, 0, -3);
+  sway(t);
+  glass.uniforms.uTime.value = t;
+
+  renderer.setRenderTarget(rt);
+  renderer.render(scene, cam);
+  renderer.setRenderTarget(null);
+  renderer.render(post, orthoCam);
+});
+</script>
+</body>
+</html>
