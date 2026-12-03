@@ -1,5 +1,7 @@
 # ThreeJSGlassGarden
 
+**Live demo:** https://glassgarden.sudarshantechlabs.com
+
 ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![three.js r170](https://img.shields.io/badge/three.js-r170-black) ![WebGL](https://img.shields.io/badge/platform-WebGL-blue)
 
 > A garden of sunlit leaves seen through cast wired glass, rendered live with three.js.
@@ -9,6 +11,18 @@ ThreeJSGlassGarden is a single-page WebGL piece. A three.js scene of swaying lea
 ## Overview
 
 The idea came from a short clip of three.js glass that looked like a real window: frosted, pebbled cast glass with a wire mesh inside, a bright light behind and blurred green leaves beyond. GlassGarden rebuilds that look from scratch in one HTML file with no build step.
+
+## Screenshots
+
+![ThreeJSGlassGarden screenshot 1](screenshots/screenshot-1.jpg)
+
+![ThreeJSGlassGarden screenshot 2](screenshots/screenshot-2.jpg)
+
+![ThreeJSGlassGarden screenshot 3](screenshots/screenshot-3.jpg)
+
+![ThreeJSGlassGarden screenshot 4](screenshots/screenshot-4.jpg)
+
+![ThreeJSGlassGarden screenshot 5](screenshots/screenshot-5.jpg)
 
 ## Features
 
@@ -53,6 +67,22 @@ Requirements: a current browser with WebGL and an internet connection. three.js 
 - HTML and CSS, no framework and no build step
 - Fonts: Schibsted Grotesk and JetBrains Mono from Google Fonts
 - HDRI from [Poly Haven](https://polyhaven.com/a/chinese_garden) (CC0): `chinese_garden` at 1k as `textures/chinese_garden_1k.hdr.b64.txt`, and its 4k JPG as `textures/chinese_garden_4k.jpg`
+
+## Deployment
+
+Deployed to **Cloudflare Pages**, connected to this GitHub repo, at
+**https://glassgarden.sudarshantechlabs.com**. Every push to `main` deploys automatically.
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | (empty, there is no build) |
+| Build output directory | `/` |
+
+`_headers` adds the security headers. There is no `_redirects`: it is one page with no routes.
+
+**Visit counter.** `functions/api/visits.js` is a Cloudflare Pages Function at `/api/visits` (GET reads, POST adds one). The page counts one visit per browser per day and shows the total in the top-right corner. The count is stored in the shared D1 database `sudarshantechlabs-visits`, bound to the Pages project as `DB`, in the row `glassgarden`; the table creates itself. Without the binding, or on a local server, the counter simply stays hidden.
 
 ## License
 
