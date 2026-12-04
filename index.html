@@ -135,7 +135,11 @@ fetch('textures/chinese_garden_1k.hdr.b64.txt')
       hdr.mapping = THREE.EquirectangularReflectionMapping;
       scene.environment = hdr;
       URL.revokeObjectURL(url);
-    }, undefined, (err) => console.error('Glass Garden: the garden HDR did not decode.', err));
+    }, undefined, (err) => {
+      // Revoke on the failure path too, or the blob stays held for the life of the page.
+      URL.revokeObjectURL(url);
+      console.error('Glass Garden: the garden HDR did not decode; the leaves will not be lit by it.', err);
+    });
   })
   .catch((err) => console.error('Glass Garden: textures/chinese_garden_1k.hdr.b64.txt did not load.', err));
 new THREE.TextureLoader().load('textures/chinese_garden_4k.jpg', (photo) => {
@@ -342,10 +346,17 @@ meshButton.addEventListener('click', () => {
 /* ---------- pointer, resize, loop ---------- */
 const target = new THREE.Vector2(0.3, 0.62);
 let lastPointer = -1e9;
-canvas.addEventListener('pointermove', (e) => {
+/* Bound to pointerdown as well as pointermove. A mouse hovers, so pointermove alone was enough for it,
+   but a touch only reports movement once the finger is already down: a clean tap, with no movement
+   between press and release, fires no pointermove at all, so on a phone tapping the glass did nothing.
+   A mouse click at the pointer's own position sets the same values it already has, so nothing changes
+   for the mouse. Covered by checks/aim-check.mjs. */
+function aimLight(e) {
   target.set(e.clientX / window.innerWidth, 1 - e.clientY / window.innerHeight);
   lastPointer = performance.now();
-});
+}
+canvas.addEventListener('pointermove', aimLight);
+canvas.addEventListener('pointerdown', aimLight);
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
