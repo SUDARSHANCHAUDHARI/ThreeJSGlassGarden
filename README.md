@@ -1,6 +1,6 @@
 # ThreeJSGlassGarden
 
-**Live demo:** https://glassgarden.three.sudarshantechlabs.com
+**Live demo:** https://glassgarden-three.sudarshantechlabs.com
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![three.js r170](https://img.shields.io/badge/three.js-r170-black) ![WebGL](https://img.shields.io/badge/platform-WebGL-blue)
 
@@ -71,7 +71,7 @@ Requirements: a current browser with WebGL and an internet connection. three.js 
 ## Deployment
 
 Served by the shared **threejs-sites** Cloudflare Worker at
-**https://glassgarden.three.sudarshantechlabs.com**. A push to `main` does not deploy: after a change, redeploy from the `stl-edge` repo.
+**https://glassgarden-three.sudarshantechlabs.com**. A push to `main` does not deploy: after a change, redeploy from the `stl-edge` repo.
 
 | Setting | Value |
 | --- | --- |
