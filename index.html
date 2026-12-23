@@ -208,7 +208,8 @@ function sway(t) {
 }
 
 /* ---------- the pane ---------- */
-const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+// samples: the leaves are thin, hard-edged geometry, so one sample per texel makes their edges crawl as they move.
+const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
 
 const glass = new THREE.ShaderMaterial({
   uniforms: {
