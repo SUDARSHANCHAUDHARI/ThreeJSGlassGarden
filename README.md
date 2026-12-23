@@ -50,7 +50,7 @@ Requirements: a current browser with WebGL and an internet connection. three.js 
 
 ## How It Works
 
-1. **Garden pass.** A `PerspectiveCamera` renders the leaves (`InstancedMesh` with `MeshStandardMaterial`) into a half-resolution `WebGLRenderTarget`. A 360° HDR photo of a sunny garden (Poly Haven "Chinese Garden") lights them, and a 4k photo of the same place is the background. Both are turned by `VIEW_YAW` so the pavilion is ahead and the sun is top-left. The HDR is stored as base64 text in `textures/` and decoded by `RGBELoader` from a blob. One directional light comes from the photo's sun.
+1. **Garden pass.** A `PerspectiveCamera` renders the leaves (`InstancedMesh` with `MeshStandardMaterial`) into a half-resolution `WebGLRenderTarget` with 4× multisampling. A 360° HDR photo of a sunny garden (Poly Haven "Chinese Garden") lights them, and a 4k photo of the same place is the background. Both are turned by `VIEW_YAW` so the pavilion is ahead and the sun is top-left. The HDR is stored as base64 text in `textures/` and decoded by `RGBELoader` from a blob. One directional light comes from the photo's sun.
 2. **Glass pass.** A full-screen `ShaderMaterial` reads that target. For each pixel it:
    - builds a height field for the chosen pattern (Voronoi dimples, sine reeds or value noise) and derives a surface normal;
    - offsets the lookup along the normal to fake refraction;
